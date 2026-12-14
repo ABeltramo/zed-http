@@ -61,3 +61,9 @@ Authorization: Bearer your_access_token_here
 @number_variable=456
 @string_variable="fooBar"
 @boolean_variable=false
+
+###
+
+### Retrieves placeholder data
+GET https://jsonplaceholder.typicode.com/todos/1
+Accept: application/json
