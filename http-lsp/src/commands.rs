@@ -15,19 +15,27 @@ pub struct CommandHandler {
     client: Client,
 }
 
-/// Storage layout for persisted responses:
-/// `<http-file>.responses/L<line>.txt`  - latest full response for a request
-/// `<http-file>.responses/history.txt`  - append-only log of every response
-fn response_paths(uri: &str, line: u32) -> Option<(PathBuf, PathBuf, PathBuf)> {
+/// Storage layout for persisted responses (one file per response, so a full
+/// history is kept):
+/// `<http-file>.responses/L<line>-<timestamp>.txt`  - one file per response
+/// `<http-file>.responses/history.txt`              - append-only summary log
+///
+/// The timestamp format is fixed-width and UTC, so directory listings and
+/// `sort` order files chronologically.
+fn responses_dir(uri: &str) -> Option<PathBuf> {
     let url = Url::parse(uri).ok()?;
     let path = url.to_file_path().ok()?;
-    let dir = path.parent()?.join(format!(
+    Some(path.parent()?.join(format!(
         "{}.responses",
         path.file_name()?.to_string_lossy()
-    ));
-    let file = dir.join(format!("L{}.txt", line));
-    let history = dir.join("history.txt");
-    Some((dir, file, history))
+    )))
+}
+
+fn response_filename(line: u32, timestamp: &str) -> String {
+    let stamp = timestamp
+        .trim_end_matches('Z')
+        .replace(':', "-");
+    format!("L{}-{}.txt", line, stamp)
 }
 
 fn persist_response(
@@ -37,22 +45,24 @@ fn persist_response(
     response: &http_client::HttpResponse,
     output: &str,
 ) -> Option<PathBuf> {
-    let (dir, file, history) = response_paths(uri, line)?;
+    let dir = responses_dir(uri)?;
     std::fs::create_dir_all(&dir).ok()?;
 
-    // Latest full response
+    let timestamp = chrono_timestamp();
+    let file = dir.join(response_filename(line, &timestamp));
     std::fs::write(&file, output).ok()?;
 
-    // Append to the history log
+    // Append a summary line to the history log
+    let history = dir.join("history.txt");
     let entry = format!(
-        "[{}] {} {} -> {} {} ({}ms) saved to {}\n",
-        chrono_timestamp(),
+        "[{}] {} {} -> {} {} ({}ms) {}\n",
+        timestamp,
         request.method,
         request.url,
         response.status,
         response.status_text,
         response.duration_ms,
-        file.display()
+        file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
     );
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&history) {
         use std::io::Write;
@@ -60,6 +70,27 @@ fn persist_response(
     }
 
     Some(file)
+}
+
+/// Newest persisted response file for a given request line.
+fn latest_response_file(uri: &str, line: u32) -> Option<PathBuf> {
+    let dir = responses_dir(uri)?;
+    let prefix = format!("L{}-", line);
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .map(|name| {
+                    let name = name.to_string_lossy();
+                    name.starts_with(&prefix) && name.ends_with(".txt")
+                })
+                .unwrap_or(false)
+        })
+        .collect();
+    candidates.sort();
+    candidates.pop()
 }
 
 /// ISO 8601 UTC timestamp without external crates
@@ -223,17 +254,20 @@ impl CommandHandler {
                         .show_message(MessageType::INFO, &output)
                         .await;
                 } else {
-                    // Full responses open in the editor: make sure the
-                    // response file exists (write it if Send could not),
-                    // then open it via window/showDocument
-                    let (_, file, _) =
-                        response_paths(&uri, line).ok_or_else(|| Error::internal_error())?;
-                    if !file.exists() {
-                        if let Some(dir) = file.parent() {
-                            let _ = std::fs::create_dir_all(dir);
+                    // Full responses open in the editor. Prefer the newest
+                    // persisted file; write one from the cache if missing.
+                    let file = match latest_response_file(&uri, line) {
+                        Some(path) => path,
+                        None => {
+                            let dir = responses_dir(&uri)
+                                .ok_or_else(|| Error::internal_error())?;
+                            let _ = std::fs::create_dir_all(&dir);
+                            let path =
+                                dir.join(response_filename(line, &chrono_timestamp()));
+                            let _ = std::fs::write(&path, &output);
+                            path
                         }
-                        let _ = std::fs::write(&file, &output);
-                    }
+                    };
                     if let Ok(file_url) = Url::from_file_path(&file) {
                         let opened = self
                             .client
