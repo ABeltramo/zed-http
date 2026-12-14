@@ -12,6 +12,18 @@ pub struct CachedResponse {
     pub duration_ms: u128,
 }
 
+impl From<&crate::http_client::HttpResponse> for CachedResponse {
+    fn from(response: &crate::http_client::HttpResponse) -> Self {
+        Self {
+            status: response.status,
+            status_text: response.status_text.clone(),
+            headers: response.headers.clone(),
+            body: response.body.clone(),
+            duration_ms: response.duration_ms,
+        }
+    }
+}
+
 pub struct Document {
     pub content: String,
     pub tree: Option<Tree>,

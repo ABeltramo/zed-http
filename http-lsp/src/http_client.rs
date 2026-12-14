@@ -35,21 +35,6 @@ impl HttpResponse {
         output
     }
 
-    pub fn format_headers_only(&self) -> String {
-        let mut output = String::new();
-
-        output.push_str(&format!(
-            "HTTP {} {}\n",
-            self.status, self.status_text
-        ));
-        output.push_str(&format!("Duration: {}ms\n\n", self.duration_ms));
-
-        for (name, value) in &self.headers {
-            output.push_str(&format!("{}: {}\n", name, value));
-        }
-
-        output
-    }
 }
 
 pub async fn execute_request(request: &FullHttpRequest, insecure: bool) -> Result<HttpResponse, String> {

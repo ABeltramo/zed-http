@@ -22,7 +22,7 @@ impl CodeActionsProvider {
             if cursor_line >= req.start_line && cursor_line <= req.end_line {
                 // Send Request
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "▶ Send Request".to_string(),
+                    title: "Send Request".to_string(),
                     kind: Some(CodeActionKind::EMPTY),
                     command: Some(Command {
                         title: "Send".to_string(),
@@ -37,7 +37,7 @@ impl CodeActionsProvider {
 
                 // Open the saved response in the editor
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "📄 Open Last Response".to_string(),
+                    title: "Open Last Response".to_string(),
                     kind: Some(CodeActionKind::EMPTY),
                     command: Some(Command {
                         title: "Open response".to_string(),
@@ -52,7 +52,7 @@ impl CodeActionsProvider {
 
                 // Show response headers in a popup
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "◉ Show Response Headers".to_string(),
+                    title: "Show Response Headers".to_string(),
                     kind: Some(CodeActionKind::EMPTY),
                     command: Some(Command {
                         title: "Headers".to_string(),

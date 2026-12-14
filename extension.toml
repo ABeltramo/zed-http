@@ -1,9 +1,9 @@
 id = "http"
 name = "http"
-description = "HTTP client for .http files with syntax highlighting, outline, language injection and Send/Show/Save buttons"
+description = "HTTP client for .http files: syntax highlighting, request execution and saved response history"
 version = "0.0.8"
 schema_version = 1
-authors = ["tylerhanson921@gmail.com"]
+authors = ["tylerhanson921@gmail.com", "ABeltramo"]
 repository = "https://github.com/ABeltramo/zed-http"
 
 [language_servers.http-lsp]

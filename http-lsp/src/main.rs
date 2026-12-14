@@ -1,5 +1,4 @@
 mod code_actions;
-mod code_lens;
 mod commands;
 mod document;
 mod hover;
@@ -13,7 +12,6 @@ use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
 use crate::code_actions::CodeActionsProvider;
-use crate::code_lens::CodeLensProvider;
 use crate::commands::CommandHandler;
 use crate::document::DocumentManager;
 use crate::hover::HoverProvider;
@@ -22,7 +20,6 @@ use crate::inlay_hints::InlayHintsProvider;
 pub struct HttpLsp {
     client: Client,
     documents: Arc<DocumentManager>,
-    code_lens: CodeLensProvider,
     code_actions: CodeActionsProvider,
     hover: HoverProvider,
     inlay_hints: InlayHintsProvider,
@@ -32,7 +29,6 @@ pub struct HttpLsp {
 impl HttpLsp {
     pub fn new(client: Client) -> Self {
         let documents = Arc::new(DocumentManager::new());
-        let code_lens = CodeLensProvider::new(Arc::clone(&documents));
         let code_actions = CodeActionsProvider::new(Arc::clone(&documents));
         let hover = HoverProvider::new(Arc::clone(&documents));
         let inlay_hints = InlayHintsProvider::new(Arc::clone(&documents));
@@ -41,7 +37,6 @@ impl HttpLsp {
         Self {
             client,
             documents,
-            code_lens,
             code_actions,
             hover,
             inlay_hints,
@@ -58,9 +53,6 @@ impl LanguageServer for HttpLsp {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
                 )),
-                code_lens_provider: Some(CodeLensOptions {
-                    resolve_provider: Some(false),
-                }),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
@@ -108,11 +100,6 @@ impl LanguageServer for HttpLsp {
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri.to_string();
         self.documents.close(&uri);
-    }
-
-    async fn code_lens(&self, params: CodeLensParams) -> Result<Option<Vec<CodeLens>>> {
-        let uri = params.text_document.uri.to_string();
-        Ok(Some(self.code_lens.provide(&uri)))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {

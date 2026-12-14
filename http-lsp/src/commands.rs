@@ -245,18 +245,8 @@ impl CommandHandler {
         let insecure = content.contains("no-reject-unauthorized");
         match http_client::execute_request(&request, insecure).await {
             Ok(response) => {
-                // Cache the response
-                self.documents.cache_response(
-                    &uri,
-                    line,
-                    CachedResponse {
-                        status: response.status,
-                        status_text: response.status_text.clone(),
-                        headers: response.headers.clone(),
-                        body: response.body.clone(),
-                        duration_ms: response.duration_ms,
-                    },
-                );
+                self.documents
+                    .cache_response(&uri, line, CachedResponse::from(&response));
 
                 // Always persist the response next to the http file
                 let saved_to = persist_response(&uri, line, &request, &response);
@@ -286,7 +276,7 @@ impl CommandHandler {
                     )
                     .await;
 
-                // Refresh inlay hints so the ✅ status shows up next to
+                // Refresh inlay hints so the status shows up next to
                 // the buttons without requiring a buffer edit
                 let _ = self.client.inlay_hint_refresh().await;
 
@@ -423,17 +413,8 @@ impl CommandHandler {
         let insecure = content.contains("no-reject-unauthorized");
         match http_client::execute_request(&request, insecure).await {
             Ok(response) => {
-                self.documents.cache_response(
-                    &uri,
-                    line,
-                    CachedResponse {
-                        status: response.status,
-                        status_text: response.status_text.clone(),
-                        headers: response.headers.clone(),
-                        body: response.body.clone(),
-                        duration_ms: response.duration_ms,
-                    },
-                );
+                self.documents
+                    .cache_response(&uri, line, CachedResponse::from(&response));
 
                 let saved_to = persist_response(&uri, line, &request, &response)
                     .ok_or_else(|| Error::internal_error())?;

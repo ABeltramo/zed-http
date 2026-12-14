@@ -1,69 +1,41 @@
+# @no-reject-unauthorized
 
-### Simple GET Request
-GET http://example.com/api/data
-Accept: application/json
-Cache-Control: no-cache
+@API_URL=jsonplaceholder.typicode.com
+@USER_ID=1
+
+{{
+  // Export headers used by requests that reference ...defaultHeaders
+  exports.defaultHeaders = {
+    'Accept': 'application/json',
+    'X-Demo-Tenant': `demo`
+  };
+}}
 
 ###
+GET https://{{API_URL}}/todos/{{USER_ID}}
+...defaultHeaders
 
-### POST Request with JSON Body
-POST http://example.com/api/users
+###
+POST https://{{API_URL}}/posts
+...defaultHeaders
 Content-Type: application/json
-Authorization: Bearer your_access_token_here
 
 {
-  "name": "John Doe",
-  "email": "john.doe@example.com"
+  "title": "hello",
+  "body": "world",
+  "userId": 1
 }
 
 ###
-
-### PUT Request with URL Parameters and Headers
-PUT http://example.com/api/users/123?active=true
-Content-Type: application/json
-X-Custom-Header: 12345
-
-{
-  "status": "active"
-}
-
-###
-
-### DELETE Request
-DELETE http://example.com/api/users/123
-Authorization: Bearer your_access_token_here
-
-###
-
-### HEAD Request
-HEAD http://example.com/api/users
-Accept: application/json
-
-###
-
-
-### PATCH Request with XML Body
-PATCH http://example.com/api/users/{{user_id}}
+PATCH https://{{API_URL}}/posts/{{USER_ID}}
+...defaultHeaders
 Content-Type: application/xml
-Authorization: Bearer your_access_token_here
 
 <?xml version="1.0" encoding="UTF-8"?>
-<user>
-  <email>update@example.com</email>
-  <status>active</status>
-</user>
-
+<post>
+  <title>updated</title>
+</post>
 
 ###
-# variables
-
-@user_id=123
-@number_variable=456
-@string_variable="fooBar"
-@boolean_variable=false
-
-###
-
-### Retrieves placeholder data
-GET https://jsonplaceholder.typicode.com/todos/1
-Accept: application/json
+DELETE https://{{API_URL}}/posts/{{USER_ID}}
+...defaultHeaders

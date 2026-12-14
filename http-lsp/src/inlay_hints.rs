@@ -32,7 +32,7 @@ impl InlayHintsProvider {
                     ..Default::default()
                 },
                 InlayHintLabelPart {
-                    value: "▶ Send".to_string(),
+                    value: "Send".to_string(),
                     tooltip: Some(InlayHintLabelPartTooltip::String(
                         "Execute HTTP request".to_string(),
                     )),
@@ -57,7 +57,7 @@ impl InlayHintsProvider {
                 });
                 label_parts.push(InlayHintLabelPart {
                     value: format!(
-                        "✅ {} {} · {}ms",
+                        "{} {} · {}ms",
                         cached.status, cached.status_text, cached.duration_ms
                     ),
                     tooltip: Some(InlayHintLabelPartTooltip::String(format!(

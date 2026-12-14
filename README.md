@@ -1,101 +1,190 @@
-# http extension for Zed
+# HTTP extension for Zed
 
-## Overview
-The `zed-http` extension provides robust syntax highlighting and an integrated HTTP client for `.http` files in the Zed editor, enhancing the development and testing of HTTP requests directly within the editor. This extension aims to replicate and eventually expand upon the functionality similar to the HTTP request capabilities seen in JetBrains editors, as described [here](https://github.com/JetBrains/http-request-in-editor-spec/blob/master/spec.md).
+Syntax highlighting and an integrated HTTP client for `.http` files.
+
+This is a fork of [tie304/zed-http](https://github.com/tie304/zed-http) that merges
+the upstream pull requests (language injection, outline, variable highlighting,
+version bump) with the built-in HTTP language server from
+[dreygur/zed-http](https://github.com/dreygur/zed-http), plus additions made here.
 
 ## Features
-- Syntax highlighting for HTTP methods, headers, URLs, and bodies
-- Supports standard HTTP methods such as GET, POST, PUT, DELETE, PATCH, and OPTIONS
-- **Built-in HTTP client** - Execute requests directly without external tools
-- **Inlay hints** - Visual buttons displayed inline: `▶ Send | 👁 Show | 💾 Save | ◉ Headers`
-- **Code actions** - Access commands via `Ctrl+.` / `Cmd+.`
-- **Hover info** - View request details and cached response status on hover
-- Response caching for quick re-display
 
-## Setup
+- Syntax highlighting for `.http` files, including JSON, XML and GraphQL request
+  bodies through language injection.
+- Outline view of the requests in the file.
+- Built-in HTTP client. Send a request from the editor without external tools.
+- Inline response preview next to the request: status, duration and a truncated
+  body. The preview is clickable and opens the full saved response.
+- Every response is saved to disk, so a full history is kept.
+- Support for the httpyac conventions `{{ ... }}` script blocks and
+  `...defaultHeaders` header injection.
+- Support for `# @no-reject-unauthorized` for endpoints with self-signed
+  certificates.
+- `{{variable}}` substitution from `@name=value` declarations.
 
-### Required Settings
+## Install
 
-Add the following to your Zed settings (`.zed/settings.json` or global settings):
+The extension is not published to the Zed registry. Install it as a dev
+extension:
 
-```json
-{
-  "languages": {
-    "http": {
-      "inlay_hints": {
-        "enabled": true
-      }
-    }
-  }
-}
-```
+1. Clone this repository.
+2. Install Rust with rustup and add the WASI target:
 
-This enables the inline action buttons for HTTP requests.
+   ```bash
+   rustup target add wasm32-wasip2
+   ```
+
+3. In Zed, open the Extensions page, select "Install Dev Extension" and choose
+   the repository directory.
+4. Enable inlay hints for the `http` language in your settings:
+
+   ```json
+   {
+     "languages": {
+       "http": {
+         "inlay_hints": {
+           "enabled": true
+         }
+       }
+     }
+   }
+   ```
+
+Zed compiles the extension and downloads the `http-lsp` binary from this
+repository's GitHub releases on first use.
 
 ## Usage
 
-### Built-in HTTP Client
+The inlay hint next to each request provides one action:
 
-The extension includes a built-in Language Server that provides interactive commands for HTTP requests.
-
-#### Available Commands
-
-| Command | Description | Access |
-|---------|-------------|--------|
-| **▶ Send** | Execute the HTTP request and display response | `Ctrl+.` / `Cmd+.` |
-| **👁 Show** | Display cached response (without re-executing) | `Ctrl+.` / `Cmd+.` |
-| **💾 Save** | Execute and save response to file | `Ctrl+.` / `Cmd+.` |
-| **◉ Headers** | Show only response headers | `Ctrl+.` / `Cmd+.` |
-
-#### How to Use
-
-1. Place your cursor anywhere on an HTTP request block
-2. Press `Ctrl+.` (Windows/Linux) or `Cmd+.` (macOS)
-3. Select the desired action from the menu
-
-You can also hover over a request line to see request info and available actions.
-
-### Alternative: External Tools (httpYac)
-
-If you prefer using external tools, you can install [httpYac](https://httpyac.github.io/):
-
-```bash
-npm install -g httpyac
-# OR
-yarn global add httpyac
+```
+GET https://example.com/health   Send   │   200 OK · 573ms · {"status":"healthy"}
 ```
 
-_For more information, visit the [httpYac documentation](https://httpyac.github.io/)._
+- **Send** executes the request.
+- The status and body preview open the newest saved response.
+- Code actions (`Cmd+.` / `Ctrl+.`) also provide "Send Request",
+  "Open Last Response" and "Show Response Headers".
 
-Add the following task configuration to your `.zed/tasks.json` file:
+## Saved responses
+
+Each request writes one file per response, so nothing is overwritten:
+
+```
+<file>.http.responses/
+├── L16-2026-12-14T12-03-10.json
+├── L16-2026-12-14T12-03-38.json
+└── L20-2026-12-14T12-03-11.txt
+```
+
+The name is `L<request line>-<UTC timestamp>.<ext>`. The fixed-width timestamp
+sorts chronologically.
+
+JSON responses are saved as `.json`. The payload keys stay at the top level, so
+JSON tooling works on the real data. Request and response metadata is stored
+under `_request` and `_response`:
 
 ```json
-[
-  {
-    "label": "Run HTTP Request",
-    "command": "httpyac",
-    "args": [
-      "send",
-      "--line",
-      "$ZED_ROW",
-      "$ZED_FILE"
-    ],
-    "tags": [
-      "http-request"
-    ],
-    "reveal": "always"
+{
+  "_request": {
+    "method": "GET",
+    "url": "https://example.com/api/v1/items",
+    "headers": { "Authorization": "<redacted>" },
+    "timestamp": "2026-12-14T12:03:11Z"
   },
-  {
-    "label": "Run All HTTP Requests",
-    "command": "httpyac",
-    "args": [
-      "send",
-      "$ZED_FILE"
-    ],
-    "tags": [
-      "http-request"
-    ],
-    "reveal": "always"
-  }
-]
+  "_response": {
+    "status": 200,
+    "status_text": "OK",
+    "duration_ms": 635,
+    "headers": { "content-type": "application/json" }
+  },
+  "items": []
+}
 ```
+
+Non-object JSON payloads are wrapped with a `body` key. Non-JSON responses use
+the plain-text format with the `.txt` extension.
+
+Credential headers are redacted: `Authorization`, `Proxy-Authorization`,
+`Cookie`, `Set-Cookie`, and any header that contains `api-key`, `apikey`,
+`x-auth-token` or `secret`.
+
+Response files can contain sensitive data. Add the directory to your
+`.gitignore`:
+
+```
+*.http.responses/
+```
+
+## Headers and authentication
+
+Headers can be defined once in a script block and applied to every request with
+`...defaultHeaders`:
+
+```http
+# @no-reject-unauthorized
+
+@API_URL=example.com
+@TENANT=demo
+
+{{
+  const { execSync } = require('child_process');
+  const token = execSync('oc whoami -t').toString().trim();
+  exports.defaultHeaders = {
+    'X-Tenant': `${TENANT}`,
+    'Authorization': `Bearer ${token}`
+  };
+}}
+
+###
+GET https://{{API_URL}}/api/v1/health
+...defaultHeaders
+```
+
+The language server runs the `execSync` command, resolves `${VAR}` and
+`{{VAR}}` references, and applies the exported headers. Explicit headers on a
+request override injected ones.
+
+The language server runs the commands it finds in script blocks. Treat `.http`
+files from other people with the same caution as a shell script.
+
+## Limitations
+
+- Inlay hints render inside a single line, so the inline response body is a
+  truncated one-line preview. Open the saved file for the full response.
+- The language server implements a small subset of JavaScript for script
+  blocks: `const NAME = execSync('command')` and a
+  `exports.defaultHeaders = { ... }` object literal of strings.
+- The `http-lsp` binary is downloaded per platform from GitHub releases. Only
+  `http-lsp-aarch64-apple-darwin` is currently published. To use another
+  platform, build it with `cargo build --release` in `http-lsp/` and add the
+  binary to a release as `http-lsp-<arch>-<os>`.
+
+## Development
+
+```
+src/               Zed extension (WASM): downloads and starts http-lsp
+languages/http/    tree-sitter queries: highlights, outline, injections, runnables
+http-lsp/          HTTP language server (Rust)
+  tree-sitter-http/ vendored parser.c
+test/test.http     sample requests
+```
+
+Build the language server:
+
+```bash
+cd http-lsp && cargo build --release
+```
+
+Rebuild the extension in Zed after a change: uninstall the dev extension and
+install it again.
+
+The grammar is a fork at
+[ABeltramo/tree-sitter-http](https://github.com/ABeltramo/tree-sitter-http),
+which adds the `httpyac_script` and `header_injection` nodes.
+
+## Credits
+
+- [tie304/zed-http](https://github.com/tie304/zed-http) for the original extension.
+- [dreygur/zed-http](https://github.com/dreygur/zed-http) for the language server.
+- [rest-nvim/tree-sitter-http](https://github.com/rest-nvim/tree-sitter-http) for the grammar.

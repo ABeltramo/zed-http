@@ -33,14 +33,12 @@ impl HoverProvider {
 
                 let content = format!(
                     "## {} {}\n\n{}\
-                    [▶ Send](command:http.send?{}) | \
-                    [👁 Show](command:http.show?{}) | \
-                    [💾 Save](command:http.saveResponse?{}) | \
-                    [◉ Headers](command:http.showHeaders?{})",
+                    [Send](command:http.send?{}) | \
+                    [Open Last Response](command:http.show?{}) | \
+                    [Show Headers](command:http.showHeaders?{})",
                     req.method,
                     req.url,
                     status_info,
-                    encoded_args,
                     encoded_args,
                     encoded_args,
                     encoded_args
