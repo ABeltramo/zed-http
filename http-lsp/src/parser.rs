@@ -94,11 +94,48 @@ pub fn extract_request_at_line(source: &str, line: u32) -> Option<FullHttpReques
 
     for req in requests {
         if line >= req.start_line && line <= req.end_line {
-            return extract_full_request(source, &req);
+            let mut full = extract_full_request(source, &req)?;
+            resolve_variables(source, &mut full);
+            return Some(full);
         }
     }
 
     None
+}
+
+/// Resolve `{{name}}` references in a request from `@name=value`
+/// variable declarations anywhere in the document.
+fn resolve_variables(source: &str, request: &mut FullHttpRequest) {
+    let mut vars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for line in source.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('@') {
+            if let Some((name, value)) = rest.split_once('=') {
+                vars.insert(name.trim().to_string(), value.trim().to_string());
+            }
+        }
+    }
+    if vars.is_empty() {
+        return;
+    }
+
+    let resolve = |input: &str| {
+        let mut output = input.to_string();
+        for (name, value) in &vars {
+            output = output.replace(&format!("{{{{{}}}}}", name), value);
+        }
+        output
+    };
+
+    request.url = resolve(&request.url);
+    request.headers = request
+        .headers
+        .iter()
+        .map(|(name, value)| (name.clone(), resolve(value)))
+        .collect();
+    if let Some(body) = &request.body {
+        request.body = Some(resolve(body));
+    }
 }
 
 fn extract_full_request(source: &str, req: &HttpRequest) -> Option<FullHttpRequest> {

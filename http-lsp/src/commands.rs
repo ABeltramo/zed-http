@@ -66,7 +66,9 @@ impl CommandHandler {
             )
             .await;
 
-        match http_client::execute_request(&request).await {
+        // Honor httpyac's `# @no-reject-unauthorized` directive (self-signed certs)
+        let insecure = content.contains("no-reject-unauthorized");
+        match http_client::execute_request(&request, insecure).await {
             Ok(response) => {
                 // Cache the response
                 self.documents.cache_response(
@@ -154,7 +156,9 @@ impl CommandHandler {
             )
             .await;
 
-        match http_client::execute_request(&request).await {
+        // Honor httpyac's `# @no-reject-unauthorized` directive (self-signed certs)
+        let insecure = content.contains("no-reject-unauthorized");
+        match http_client::execute_request(&request, insecure).await {
             Ok(response) => {
                 // Cache the response
                 self.documents.cache_response(

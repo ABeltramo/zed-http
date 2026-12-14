@@ -52,9 +52,15 @@ impl HttpResponse {
     }
 }
 
-pub async fn execute_request(request: &FullHttpRequest) -> Result<HttpResponse, String> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(30))
+pub async fn execute_request(request: &FullHttpRequest, insecure: bool) -> Result<HttpResponse, String> {
+    let mut builder = Client::builder()
+        .timeout(Duration::from_secs(30));
+    if insecure {
+        builder = builder
+            .danger_accept_invalid_certs(true)
+            .danger_accept_invalid_hostnames(true);
+    }
+    let client = builder
         .build()
         .map_err(|e| e.to_string())?;
 
