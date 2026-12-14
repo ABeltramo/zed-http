@@ -6,11 +6,10 @@
 
 ; Highlight URLs and paths
 (target_url) @string.url
-(host) @string.url
 (path) @string.url
 
 ; Highlight HTTP headers
-(header name: (name) @property)
+(header name: (header_entity) @property)
 (header value: (value) @string)
 
 ; Highlight HTTP status codes and status texts
@@ -24,11 +23,10 @@
 (variable_declaration
   name: (identifier) @variable)
 (variable_declaration
-  value: (string) @string)
-(variable_declaration
-  value: (number) @number)
-(variable_declaration
-  value: (boolean) @boolean)
+  value: (value) @string)
+
+; Highlight variables and script variables ({{foo}})
+(variable) @variable
 
 ; Highlight httpyac script blocks ({{ ... }}) as comments
 (httpyac_script) @comment
@@ -37,16 +35,9 @@
 (header_injection
   name: (identifier) @variable.special)
 
-; Highlight variables and script variables ({{foo}})
-(variable) @variable
-(script_variable) @variable.special
-
 ; Highlight different types of request bodies
 (json_body) @string.special
 (xml_body) @string.special
 (graphql_body) @string.special
 (external_body) @string.special
-(form_data) @string.special
-
-; Highlight query parameters
-(query_param) @string
+(multipart_form_data) @string.special
