@@ -3,6 +3,9 @@ use tower_lsp::lsp_types::*;
 
 use crate::document::DocumentManager;
 
+/// Characters of the response body shown inline after the request
+const INLINE_BODY_PREVIEW: usize = 100;
+
 pub struct InlayHintsProvider {
     documents: Arc<DocumentManager>,
 }
@@ -23,7 +26,6 @@ impl InlayHintsProvider {
                 character: (req.method.len() + 1 + req.url.len()) as u32,
             };
 
-            // Append the cached response status after the buttons
             let mut label_parts = vec![
                 InlayHintLabelPart {
                     value: "  ".to_string(),
@@ -44,68 +46,13 @@ impl InlayHintsProvider {
                     }),
                     ..Default::default()
                 },
-                InlayHintLabelPart {
-                    value: " | ".to_string(),
-                    ..Default::default()
-                },
-                InlayHintLabelPart {
-                    value: "👁 Show".to_string(),
-                    tooltip: Some(InlayHintLabelPartTooltip::String(
-                        "Show cached response".to_string(),
-                    )),
-                    command: Some(Command {
-                        title: "Show".to_string(),
-                        command: "http.show".to_string(),
-                        arguments: Some(vec![
-                            serde_json::json!(uri),
-                            serde_json::json!(req.start_line),
-                        ]),
-                    }),
-                    ..Default::default()
-                },
-                InlayHintLabelPart {
-                    value: " | ".to_string(),
-                    ..Default::default()
-                },
-                InlayHintLabelPart {
-                    value: "💾 Save".to_string(),
-                    tooltip: Some(InlayHintLabelPartTooltip::String(
-                        "Save response to file".to_string(),
-                    )),
-                    command: Some(Command {
-                        title: "Save".to_string(),
-                        command: "http.saveResponse".to_string(),
-                        arguments: Some(vec![
-                            serde_json::json!(uri),
-                            serde_json::json!(req.start_line),
-                        ]),
-                    }),
-                    ..Default::default()
-                },
-                InlayHintLabelPart {
-                    value: " | ".to_string(),
-                    ..Default::default()
-                },
-                InlayHintLabelPart {
-                    value: "◉ Headers".to_string(),
-                    tooltip: Some(InlayHintLabelPartTooltip::String(
-                        "Show response headers only".to_string(),
-                    )),
-                    command: Some(Command {
-                        title: "Headers".to_string(),
-                        command: "http.showHeaders".to_string(),
-                        arguments: Some(vec![
-                            serde_json::json!(uri),
-                            serde_json::json!(req.start_line),
-                        ]),
-                    }),
-                    ..Default::default()
-                },
             ];
 
+            // Inline preview of the last response. Inlay hints render within
+            // a single line, so the body is collapsed to one truncated line.
             if let Some(cached) = self.documents.get_cached_response(uri, req.start_line) {
                 label_parts.push(InlayHintLabelPart {
-                    value: " | ".to_string(),
+                    value: "  │  ".to_string(),
                     ..Default::default()
                 });
                 label_parts.push(InlayHintLabelPart {
@@ -114,11 +61,33 @@ impl InlayHintsProvider {
                         cached.status, cached.status_text, cached.duration_ms
                     ),
                     tooltip: Some(InlayHintLabelPartTooltip::String(format!(
-                        "Last response: {} {} ({}ms)\nClick Show to open the full response",
-                        cached.status, cached.status_text, cached.duration_ms
+                        "Last response: {} {} ({}ms)\nBody: {}",
+                        cached.status,
+                        cached.status_text,
+                        cached.duration_ms,
+                        cached.body.trim()
                     ))),
                     ..Default::default()
                 });
+
+                let preview = inline_preview(&cached.body);
+                if !preview.is_empty() {
+                    label_parts.push(InlayHintLabelPart {
+                        value: format!(" · {}", preview),
+                        tooltip: Some(InlayHintLabelPartTooltip::String(
+                            "Click to open the full saved response".to_string(),
+                        )),
+                        command: Some(Command {
+                            title: "Open response".to_string(),
+                            command: "http.show".to_string(),
+                            arguments: Some(vec![
+                                serde_json::json!(uri),
+                                serde_json::json!(req.start_line),
+                            ]),
+                        }),
+                        ..Default::default()
+                    });
+                }
             }
 
             hints.push(InlayHint {
@@ -134,5 +103,26 @@ impl InlayHintsProvider {
         }
 
         hints
+    }
+}
+
+/// Collapse a response body to a single truncated line for inline display.
+fn inline_preview(body: &str) -> String {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let single_line = trimmed
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    if single_line.chars().count() <= INLINE_BODY_PREVIEW {
+        single_line
+    } else {
+        let truncated: String = single_line.chars().take(INLINE_BODY_PREVIEW).collect();
+        format!("{}…", truncated)
     }
 }

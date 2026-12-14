@@ -35,12 +35,12 @@ impl CodeActionsProvider {
                     ..Default::default()
                 }));
 
-                // Show Response
+                // Open the saved response in the editor
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "👁 Show Response".to_string(),
+                    title: "📄 Open Last Response".to_string(),
                     kind: Some(CodeActionKind::EMPTY),
                     command: Some(Command {
-                        title: "Show".to_string(),
+                        title: "Open response".to_string(),
                         command: "http.show".to_string(),
                         arguments: Some(vec![
                             serde_json::json!(uri),
@@ -50,24 +50,9 @@ impl CodeActionsProvider {
                     ..Default::default()
                 }));
 
-                // Save Response
+                // Show response headers in a popup
                 actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "💾 Save Response".to_string(),
-                    kind: Some(CodeActionKind::EMPTY),
-                    command: Some(Command {
-                        title: "Save".to_string(),
-                        command: "http.saveResponse".to_string(),
-                        arguments: Some(vec![
-                            serde_json::json!(uri),
-                            serde_json::json!(req.start_line),
-                        ]),
-                    }),
-                    ..Default::default()
-                }));
-
-                // Show Headers
-                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: "◉ Show Headers".to_string(),
+                    title: "◉ Show Response Headers".to_string(),
                     kind: Some(CodeActionKind::EMPTY),
                     command: Some(Command {
                         title: "Headers".to_string(),
