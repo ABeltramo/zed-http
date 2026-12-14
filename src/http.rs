@@ -62,7 +62,7 @@ impl HttpExtension {
         );
 
         let release = zed::latest_github_release(
-            "tie304/zed-http",
+            "ABeltramo/zed-http",
             zed::GithubReleaseOptions {
                 require_assets: true,
                 pre_release: false,
