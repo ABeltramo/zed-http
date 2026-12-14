@@ -11,5 +11,5 @@ name = "HTTP LSP"
 languages = ["http"]
 
 [grammars.http]
-repository = "https://github.com/rest-nvim/tree-sitter-http"
-commit = "e061995f0caf2fa30f68fa1fdf2c08bcbd4629a8"
+repository = "https://github.com/ABeltramo/tree-sitter-http"
+commit = "35deeb6099e4b3a3a3cf6ae5204f07c915cd15fa"

@@ -30,6 +30,13 @@
 (variable_declaration
   value: (boolean) @boolean)
 
+; Highlight httpyac script blocks ({{ ... }}) as comments
+(httpyac_script) @comment
+
+; Highlight httpyac header injections (...defaultHeaders)
+(header_injection
+  name: (identifier) @variable.special)
+
 ; Highlight variables and script variables ({{foo}})
 (variable) @variable
 (script_variable) @variable.special
