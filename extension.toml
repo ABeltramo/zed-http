@@ -1,7 +1,7 @@
 id = "http"
 name = "http"
 description = "HTTP client for .http files with syntax highlighting, outline, language injection and Send/Show/Save buttons"
-version = "0.0.6"
+version = "0.0.7"
 schema_version = 1
 authors = ["tylerhanson921@gmail.com"]
 repository = "https://github.com/ABeltramo/zed-http"
