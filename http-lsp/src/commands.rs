@@ -17,8 +17,8 @@ pub struct CommandHandler {
 
 /// Storage layout for persisted responses (one file per response, so a full
 /// history is kept):
-/// `<http-file>.responses/L<line>-<timestamp>.txt`  - one file per response
-/// `<http-file>.responses/history.txt`              - append-only summary log
+/// `<http-file>.responses/L<line>-<timestamp>.json`  - JSON responses
+/// `<http-file>.responses/L<line>-<timestamp>.txt`   - everything else
 ///
 /// The timestamp format is fixed-width and UTC, so directory listings and
 /// `sort` order files chronologically.
@@ -31,11 +31,101 @@ fn responses_dir(uri: &str) -> Option<PathBuf> {
     )))
 }
 
-fn response_filename(line: u32, timestamp: &str) -> String {
-    let stamp = timestamp
-        .trim_end_matches('Z')
-        .replace(':', "-");
-    format!("L{}-{}.txt", line, stamp)
+fn response_filename(line: u32, timestamp: &str, ext: &str) -> String {
+    let stamp = timestamp.trim_end_matches('Z').replace(':', "-");
+    format!("L{}-{}.{}", line, stamp, ext)
+}
+
+/// Header names whose values must never be written to disk.
+fn is_sensitive_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "authorization"
+        || name == "proxy-authorization"
+        || name == "cookie"
+        || name == "set-cookie"
+        || name.contains("api-key")
+        || name.contains("api_key")
+        || name.contains("apikey")
+        || name.contains("x-auth-token")
+        || name.contains("secret")
+}
+
+fn headers_to_json(headers: &[(String, String)]) -> serde_json::Map<String, serde_json::Value> {
+    headers
+        .iter()
+        .map(|(name, value)| {
+            let value = if is_sensitive_header(name) {
+                "<redacted>".to_string()
+            } else {
+                value.clone()
+            };
+            (name.clone(), serde_json::Value::String(value))
+        })
+        .collect()
+}
+
+/// Build the document written to disk.
+///
+/// JSON responses are wrapped so that the payload keeps its keys at the top
+/// level (Zed's JSON tooling still works on it) and the request/response
+/// metadata lives under `_request` / `_response`. Non-object payloads and
+/// non-JSON bodies are written as-is.
+///
+/// Returns the document text and the file extension to use.
+fn render_response_document(
+    request: &parser::FullHttpRequest,
+    response: &http_client::HttpResponse,
+    timestamp: &str,
+) -> (String, &'static str) {
+    let content_type = response
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.to_ascii_lowercase())
+        .unwrap_or_default();
+    let body = response.body.trim();
+
+    let parsed = serde_json::from_str::<serde_json::Value>(body).ok();
+    let looks_json = content_type.contains("json") || parsed.is_some();
+
+    let request_meta = serde_json::json!({
+        "method": request.method,
+        "url": request.url,
+        "headers": headers_to_json(&request.headers),
+        "timestamp": timestamp,
+    });
+    let response_meta = serde_json::json!({
+        "status": response.status,
+        "status_text": response.status_text,
+        "duration_ms": response.duration_ms,
+        "headers": headers_to_json(&response.headers),
+    });
+
+    match parsed {
+        Some(serde_json::Value::Object(_)) if looks_json => {
+            // Merge metadata into the payload object
+            let mut root = match parsed.unwrap() {
+                serde_json::Value::Object(map) => map,
+                _ => unreachable!(),
+            };
+            root.insert("_request".to_string(), request_meta);
+            root.insert("_response".to_string(), response_meta);
+            let text = serde_json::to_string_pretty(&serde_json::Value::Object(root))
+                .unwrap_or_else(|_| response.body.clone());
+            (text, "json")
+        }
+        Some(other) if looks_json => {
+            let wrapped = serde_json::json!({
+                "_request": request_meta,
+                "_response": response_meta,
+                "body": other,
+            });
+            let text = serde_json::to_string_pretty(&wrapped)
+                .unwrap_or_else(|_| response.body.clone());
+            (text, "json")
+        }
+        _ => (response.format_full(), "txt"),
+    }
 }
 
 fn persist_response(
@@ -43,31 +133,14 @@ fn persist_response(
     line: u32,
     request: &parser::FullHttpRequest,
     response: &http_client::HttpResponse,
-    output: &str,
 ) -> Option<PathBuf> {
     let dir = responses_dir(uri)?;
     std::fs::create_dir_all(&dir).ok()?;
 
     let timestamp = chrono_timestamp();
-    let file = dir.join(response_filename(line, &timestamp));
-    std::fs::write(&file, output).ok()?;
-
-    // Append a summary line to the history log
-    let history = dir.join("history.txt");
-    let entry = format!(
-        "[{}] {} {} -> {} {} ({}ms) {}\n",
-        timestamp,
-        request.method,
-        request.url,
-        response.status,
-        response.status_text,
-        response.duration_ms,
-        file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
-    );
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&history) {
-        use std::io::Write;
-        let _ = f.write_all(entry.as_bytes());
-    }
+    let (document, ext) = render_response_document(request, response, &timestamp);
+    let file = dir.join(response_filename(line, &timestamp, ext));
+    std::fs::write(&file, document).ok()?;
 
     Some(file)
 }
@@ -84,7 +157,8 @@ fn latest_response_file(uri: &str, line: u32) -> Option<PathBuf> {
             path.file_name()
                 .map(|name| {
                     let name = name.to_string_lossy();
-                    name.starts_with(&prefix) && name.ends_with(".txt")
+                    name.starts_with(&prefix)
+                        && (name.ends_with(".json") || name.ends_with(".txt"))
                 })
                 .unwrap_or(false)
         })
@@ -184,10 +258,8 @@ impl CommandHandler {
                     },
                 );
 
-                let output = response.format_full();
-
                 // Always persist the response next to the http file
-                let saved_to = persist_response(&uri, line, &request, &response, &output);
+                let saved_to = persist_response(&uri, line, &request, &response);
 
                 // Short summary popup; full response is on disk / via Show
                 let summary = match &saved_to {
@@ -259,12 +331,39 @@ impl CommandHandler {
                     let file = match latest_response_file(&uri, line) {
                         Some(path) => path,
                         None => {
+                            // No file on disk yet: rebuild it from the cache
+                            // (and the request definition in the document)
                             let dir = responses_dir(&uri)
                                 .ok_or_else(|| Error::internal_error())?;
                             let _ = std::fs::create_dir_all(&dir);
-                            let path =
-                                dir.join(response_filename(line, &chrono_timestamp()));
-                            let _ = std::fs::write(&path, &output);
+                            let timestamp = chrono_timestamp();
+                            let document = self
+                                .documents
+                                .get_content(&uri)
+                                .and_then(|content| {
+                                    parser::extract_request_at_line(&content, line)
+                                })
+                                .map(|request| {
+                                    let response = http_client::HttpResponse {
+                                        status: cached.status,
+                                        status_text: cached.status_text.clone(),
+                                        headers: cached.headers.clone(),
+                                        body: cached.body.clone(),
+                                        duration_ms: cached.duration_ms,
+                                    };
+                                    render_response_document(
+                                        &request,
+                                        &response,
+                                        &timestamp,
+                                    )
+                                })
+                                .unwrap_or((output.clone(), "txt"));
+                            let path = dir.join(response_filename(
+                                line,
+                                &timestamp,
+                                document.1,
+                            ));
+                            let _ = std::fs::write(&path, document.0);
                             path
                         }
                     };
@@ -336,10 +435,8 @@ impl CommandHandler {
                     },
                 );
 
-                let output = response.format_full();
-                let saved_to =
-                    persist_response(&uri, line, &request, &response, &output)
-                        .ok_or_else(|| Error::internal_error())?;
+                let saved_to = persist_response(&uri, line, &request, &response)
+                    .ok_or_else(|| Error::internal_error())?;
 
                 if let Ok(file_url) = Url::from_file_path(&saved_to) {
                     let _ = self
