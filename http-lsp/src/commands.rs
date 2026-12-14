@@ -15,6 +15,76 @@ pub struct CommandHandler {
     client: Client,
 }
 
+/// Storage layout for persisted responses:
+/// `<http-file>.responses/L<line>.txt`  - latest full response for a request
+/// `<http-file>.responses/history.txt`  - append-only log of every response
+fn response_paths(uri: &str, line: u32) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let url = Url::parse(uri).ok()?;
+    let path = url.to_file_path().ok()?;
+    let dir = path.parent()?.join(format!(
+        "{}.responses",
+        path.file_name()?.to_string_lossy()
+    ));
+    let file = dir.join(format!("L{}.txt", line));
+    let history = dir.join("history.txt");
+    Some((dir, file, history))
+}
+
+fn persist_response(
+    uri: &str,
+    line: u32,
+    request: &parser::FullHttpRequest,
+    response: &http_client::HttpResponse,
+    output: &str,
+) -> Option<PathBuf> {
+    let (dir, file, history) = response_paths(uri, line)?;
+    std::fs::create_dir_all(&dir).ok()?;
+
+    // Latest full response
+    std::fs::write(&file, output).ok()?;
+
+    // Append to the history log
+    let entry = format!(
+        "[{}] {} {} -> {} {} ({}ms) saved to {}\n",
+        chrono_timestamp(),
+        request.method,
+        request.url,
+        response.status,
+        response.status_text,
+        response.duration_ms,
+        file.display()
+    );
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&history) {
+        use std::io::Write;
+        let _ = f.write_all(entry.as_bytes());
+    }
+
+    Some(file)
+}
+
+/// ISO 8601 UTC timestamp without external crates
+fn chrono_timestamp() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = now / 86400;
+    let secs = now % 86400;
+    let (h, m, s) = (secs / 3600, (secs % 3600) / 60, secs % 60);
+    // Civil-from-days algorithm (Howard Hinnant)
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mo <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo, d, h, m, s)
+}
+
 impl CommandHandler {
     pub fn new(documents: Arc<DocumentManager>, client: Client) -> Self {
         Self { documents, client }
@@ -85,9 +155,37 @@ impl CommandHandler {
 
                 let output = response.format_full();
 
+                // Always persist the response next to the http file
+                let saved_to = persist_response(&uri, line, &request, &response, &output);
+
+                // Short summary popup; full response is on disk / via Show
+                let summary = match &saved_to {
+                    Some(path) => format!(
+                        "{} {} {} ({}ms) — saved to {}",
+                        response.status,
+                        response.status_text,
+                        request.url,
+                        response.duration_ms,
+                        path.display()
+                    ),
+                    None => format!(
+                        "{} {} {} ({}ms)",
+                        response.status,
+                        response.status_text,
+                        request.url,
+                        response.duration_ms
+                    ),
+                };
                 self.client
-                    .show_message(MessageType::INFO, &output)
+                    .show_message(
+                        MessageType::INFO,
+                        summary,
+                    )
                     .await;
+
+                // Refresh inlay hints so the ✅ status shows up next to
+                // the buttons without requiring a buffer edit
+                let _ = self.client.inlay_hint_refresh().await;
 
                 Ok(Some(serde_json::json!({
                     "status": response.status,
@@ -119,9 +217,47 @@ impl CommandHandler {
                     format_full(&cached)
                 };
 
-                self.client
-                    .show_message(MessageType::INFO, &output)
-                    .await;
+                if headers_only {
+                    // Headers fit comfortably in a popup
+                    self.client
+                        .show_message(MessageType::INFO, &output)
+                        .await;
+                } else {
+                    // Full responses open in the editor: make sure the
+                    // response file exists (write it if Send could not),
+                    // then open it via window/showDocument
+                    let (_, file, _) =
+                        response_paths(&uri, line).ok_or_else(|| Error::internal_error())?;
+                    if !file.exists() {
+                        if let Some(dir) = file.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        let _ = std::fs::write(&file, &output);
+                    }
+                    if let Ok(file_url) = Url::from_file_path(&file) {
+                        let opened = self
+                            .client
+                            .show_document(ShowDocumentParams {
+                                uri: file_url,
+                                external: Some(false),
+                                take_focus: Some(true),
+                                selection: None,
+                            })
+                            .await
+                            .unwrap_or(false);
+                        if !opened {
+                            // Editor did not open the file: fall back to the
+                            // popup so the response is still visible
+                            self.client
+                                .show_message(MessageType::INFO, &output)
+                                .await;
+                        }
+                    } else {
+                        self.client
+                            .show_message(MessageType::INFO, &output)
+                            .await;
+                    }
+                }
 
                 Ok(Some(serde_json::json!({
                     "status": cached.status,
@@ -139,6 +275,8 @@ impl CommandHandler {
     }
 
     async fn save_response(&self, args: Vec<serde_json::Value>) -> Result<Option<serde_json::Value>> {
+        // Since Send always persists responses, Save re-executes the request,
+        // persists, and opens the response file in the editor.
         let (uri, line) = self.parse_args(&args)?;
 
         let content = self
@@ -149,18 +287,9 @@ impl CommandHandler {
         let request = parser::extract_request_at_line(&content, line)
             .ok_or_else(|| Error::invalid_params("No request found at line"))?;
 
-        self.client
-            .log_message(
-                MessageType::INFO,
-                format!("Executing {} {} (saving response)", request.method, request.url),
-            )
-            .await;
-
-        // Honor httpyac's `# @no-reject-unauthorized` directive (self-signed certs)
         let insecure = content.contains("no-reject-unauthorized");
         match http_client::execute_request(&request, insecure).await {
             Ok(response) => {
-                // Cache the response
                 self.documents.cache_response(
                     &uri,
                     line,
@@ -173,56 +302,39 @@ impl CommandHandler {
                     },
                 );
 
-                // Generate response file path
-                let response_path = format!("{}.response", uri.trim_end_matches(".http"));
                 let output = response.format_full();
+                let saved_to =
+                    persist_response(&uri, line, &request, &response, &output)
+                        .ok_or_else(|| Error::internal_error())?;
 
-                // Write to file
-                match Url::parse(&response_path) {
-                    Ok(parsed) if parsed.scheme() == "file" => {
-                        if let Some(path) = parsed.to_file_path().ok() {
-                            match std::fs::write(&path, &output) {
-                                Ok(_) => {
-                                    self.client
-                                        .show_message(
-                                            MessageType::INFO,
-                                            format!("Response saved to: {}\n\n{}", path.display(), output),
-                                        )
-                                        .await;
+                if let Ok(file_url) = Url::from_file_path(&saved_to) {
+                    let _ = self
+                        .client
+                        .show_document(ShowDocumentParams {
+                            uri: file_url,
+                            external: Some(false),
+                            take_focus: Some(true),
+                            selection: None,
+                        })
+                        .await;
+                }
 
-                                    return Ok(Some(serde_json::json!({
-                                        "saved_to": path.display().to_string(),
-                                        "status": response.status
-                                    })));
-                                },
-                                Err(e) => {
-                                    self.client
-                                        .show_message(MessageType::ERROR, format!("Failed to save response: {}\n{}", e, path.display()))
-                                        .await;
-                                    return Err(Error::internal_error());
-                                }
-                            }
-                        } else {
-                            self.client
-                                .show_message(MessageType::ERROR, format!("Invalid file path: {}", response_path))
-                                .await;
-                            return Err(Error::invalid_params("Invalid file path"));
-                        }
-                    }
-                    Ok(_) => {
-                        self.client
-                            .show_message(MessageType::ERROR, format!("Unsupported URL scheme for saving response: {}", response_path))
-                            .await;
-                        return Err(Error::invalid_params("Unsupported URL scheme"));
-                    }
-                    Err(e) => {
-                        self.client
-                            .show_message(MessageType::ERROR, format!("Failed to parse file URL: {}", e))
-                            .await;
-                        return Err(Error::invalid_params("Invalid file URL"));
-                    }
-                };
+                self.client
+                    .show_message(
+                        MessageType::INFO,
+                        format!(
+                            "{} {} — saved to {}",
+                            response.status,
+                            response.status_text,
+                            saved_to.display()
+                        ),
+                    )
+                    .await;
 
+                Ok(Some(serde_json::json!({
+                    "saved_to": saved_to.display().to_string(),
+                    "status": response.status
+                })))
             }
             Err(e) => {
                 self.client

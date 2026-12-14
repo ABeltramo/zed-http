@@ -23,8 +23,8 @@ impl InlayHintsProvider {
                 character: (req.method.len() + 1 + req.url.len()) as u32,
             };
 
-            // Create clickable label parts for each button
-            let label_parts = vec![
+            // Append the cached response status after the buttons
+            let mut label_parts = vec![
                 InlayHintLabelPart {
                     value: "  ".to_string(),
                     ..Default::default()
@@ -102,6 +102,24 @@ impl InlayHintsProvider {
                     ..Default::default()
                 },
             ];
+
+            if let Some(cached) = self.documents.get_cached_response(uri, req.start_line) {
+                label_parts.push(InlayHintLabelPart {
+                    value: " | ".to_string(),
+                    ..Default::default()
+                });
+                label_parts.push(InlayHintLabelPart {
+                    value: format!(
+                        "✅ {} {} · {}ms",
+                        cached.status, cached.status_text, cached.duration_ms
+                    ),
+                    tooltip: Some(InlayHintLabelPartTooltip::String(format!(
+                        "Last response: {} {} ({}ms)\nClick Show to open the full response",
+                        cached.status, cached.status_text, cached.duration_ms
+                    ))),
+                    ..Default::default()
+                });
+            }
 
             hints.push(InlayHint {
                 position,
