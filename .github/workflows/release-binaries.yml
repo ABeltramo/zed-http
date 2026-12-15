@@ -40,10 +40,14 @@ jobs:
         with:
           targets: x86_64-unknown-linux-musl
       - name: Install cargo-zigbuild
+        # cargo-zigbuild depends on the ziglang pip wheel, which ships
+        # a usable zig ("python -m ziglang" / ~/.local/bin/zig). The
+        # old pinned ziglang.org tarball URL died: zig 0.14.1 renamed
+        # its tarballs (zig-x86_64-linux-* instead of zig-linux-x86_64-*),
+        # so the download returned a 146-byte 404 page.
         run: |
           pip install cargo-zigbuild
-          curl -L https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz | tar xJ -C $HOME
-          echo "$HOME/zig-linux-x86_64-0.14.1" >> $GITHUB_PATH
+          zig version
       - name: Build http-lsp (static musl)
         working-directory: http-lsp
         run: cargo zigbuild --release --target x86_64-unknown-linux-musl
