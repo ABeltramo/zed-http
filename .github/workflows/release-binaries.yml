@@ -47,7 +47,7 @@ jobs:
         # so the download returned a 146-byte 404 page.
         run: |
           pip install cargo-zigbuild
-          zig version
+          python3 -m ziglang version
       - name: Build http-lsp (static musl)
         working-directory: http-lsp
         run: cargo zigbuild --release --target x86_64-unknown-linux-musl
