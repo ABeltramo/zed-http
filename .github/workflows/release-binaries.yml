@@ -10,6 +10,13 @@ name: release-binaries
 # binaries do not run on NixOS (no /lib64/ld-linux), and static musl
 # binaries run on every x86_64 Linux distribution including NixOS.
 #
+# The Linux job runs on ubuntu-latest (x64 runners: cheap, no queue).
+# The macOS job targets arm64 runners, which GitHub sometimes cancels
+# for capacity reasons. If that happens, build the darwin asset locally
+# and upload it to the release:
+#   cd http-lsp && cargo build --release
+#   gh release upload vX.Y.Z ../target/release/http-lsp#http-lsp-aarch64-apple-darwin
+#
 # Triggered by pushing a tag: `git tag v0.0.10 && git push origin v0.0.10`
 
 on:
@@ -21,43 +28,45 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: http-lsp-aarch64-apple-darwin
-            use_zigbuild: false
-          - os: macos-latest
-            target: x86_64-unknown-linux-musl
-            artifact: http-lsp-x86_64-unknown-linux-musl
-            use_zigbuild: true
-    runs-on: ${{ matrix.os }}
+  build-linux:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-musl
       - name: Install cargo-zigbuild
-        if: ${{ matrix.use_zigbuild }}
         run: |
-          curl -L https://ziglang.org/download/0.14.1/zig-macos-aarch64-0.14.1.tar.xz | tar xJ -C $HOME
-          echo "$HOME/zig-macos-aarch64-0.14.1" >> $GITHUB_PATH
-          curl -L https://github.com/rust-cross/cargo-zigbuild/releases/latest/download/cargo-zigbuild-aarch64-apple-darwin.tar.gz | tar xz -C ~/.cargo/bin
-      - name: Build http-lsp
+          pip install cargo-zigbuild
+          curl -L https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz | tar xJ -C $HOME
+          echo "$HOME/zig-linux-x86_64-0.14.1" >> $GITHUB_PATH
+      - name: Build http-lsp (static musl)
         working-directory: http-lsp
-        run: |
-          if [ "${{ matrix.use_zigbuild }}" = "true" ]; then
-            cargo zigbuild --release --target ${{ matrix.target }}
-          else
-            cargo build --release --target ${{ matrix.target }}
-          fi
+        run: cargo zigbuild --release --target x86_64-unknown-linux-musl
       - name: Rename to extension asset name
         run: |
-          cp target/${{ matrix.target }}/release/http-lsp ${{ matrix.artifact }}
-          chmod +x ${{ matrix.artifact }}
+          cp target/x86_64-unknown-linux-musl/release/http-lsp http-lsp-x86_64-unknown-linux-musl
+          chmod +x http-lsp-x86_64-unknown-linux-musl
       - uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact }}
-          fail_on_unmatched_files: true
+          files: http-lsp-x86_64-unknown-linux-musl
+          fail_on_unmatched_files: false
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build http-lsp
+        working-directory: http-lsp
+        run: cargo build --release --target aarch64-apple-darwin
+      - name: Rename to extension asset name
+        run: |
+          cp target/aarch64-apple-darwin/release/http-lsp http-lsp-aarch64-apple-darwin
+          chmod +x http-lsp-aarch64-apple-darwin
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: http-lsp-aarch64-apple-darwin
+          fail_on_unmatched_files: false
