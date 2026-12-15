@@ -5,6 +5,10 @@ name: release-binaries
 # the asset matching the current platform at install time:
 #   http-lsp-aarch64-apple-darwin        (macOS arm64)
 #   http-lsp-x86_64-unknown-linux-musl   (Linux x86_64, fully static)
+#   extension.wasm                       (the extension WASM itself)
+#
+# The wasm asset keeps a canonical, never-stale build one download away:
+#   gh release download vX.Y.Z -p extension.wasm
 #
 # The Linux build is musl/static on purpose: dynamically linked glibc
 # binaries do not run on NixOS (no /lib64/ld-linux), and static musl
@@ -50,6 +54,22 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: http-lsp-x86_64-unknown-linux-musl
+          fail_on_unmatched_files: false
+
+  build-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - name: Build extension WASM
+        run: cargo build --target wasm32-wasip1 --release
+      - name: Stage asset
+        run: cp target/wasm32-wasip1/release/zed_http.wasm extension.wasm
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: extension.wasm
           fail_on_unmatched_files: false
 
   build-macos:

@@ -42,6 +42,22 @@ Facts to remember:
 - Reinstalling the dev extension re-downloads the same release asset unless
   the file already exists in the work directory.
 
+## Rebuilding extension.wasm Locally
+
+`extension.wasm` is gitignored and a local artifact; it goes stale
+whenever `src/http.rs` changes (it embeds the asset name the extension
+requests). Rebuild it after touching the extension source:
+
+```
+nix shell nixpkgs#rustup nixpkgs#gcc
+rustup toolchain install stable --profile minimal --target wasm32-wasip1
+cargo build --target wasm32-wasip1 --release
+cp target/wasm32-wasip1/release/zed_http.wasm extension.wasm
+```
+
+A canonical build is also attached to each GitHub release
+(`gh release download vX.Y.Z -p extension.wasm`).
+
 ## Iterating on http-lsp Changes
 
 1. Build: `cd http-lsp && cargo build --release`
