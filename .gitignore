@@ -2,3 +2,6 @@
 target/
 grammars/
 extension.wasm
+http-lsp-aarch64-apple-darwin
+http-lsp-x86_64-unknown-linux-gnu
+http-lsp-x86_64-unknown-linux-musl

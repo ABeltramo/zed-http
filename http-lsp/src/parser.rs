@@ -359,6 +359,14 @@ fn extract_full_request(source: &str, req: &HttpRequest) -> Option<FullHttpReque
         }
 
         let trimmed = line.trim();
+
+        // The tree-sitter-http grammar can include the next request's
+        // `###` separator line (and its trailing comment) in the previous
+        // request's node. A separator terminates the request body.
+        if trimmed.starts_with("###") {
+            break;
+        }
+
         if trimmed.is_empty() {
             in_body = true;
             continue;
